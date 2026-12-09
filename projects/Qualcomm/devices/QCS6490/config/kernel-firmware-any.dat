@@ -1,0 +1,12 @@
+# Radxa Dragon Q6A (QCS6490)
+# GPU (Adreno 643 / a660 family)
+qcom/a660_sqe.fw
+qcom/a660_gmu.bin
+qcom/qcs6490/a660_zap.mbn
+# QUP (GENI) serial engines
+qcom/qcm6490/qupv3fw.elf
+# remoteprocs (board specific ADSP/CDSP, audio topology)
+qcom/qcs6490/radxa/dragon-q6a/*
+qcom/qcs6490/QCS6490-Radxa-Dragon-Q6A-tplg.bin
+# video decode (venus)
+qcom/vpu-2.0/venus.mbn
