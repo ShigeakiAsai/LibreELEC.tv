@@ -1,4 +1,4 @@
-From 925fa105750cdaa6358663a1d41f9e39895100a3 Mon Sep 17 00:00:00 2001
+From 1097619d25e08aefe3c1507396b4c81069894880 Mon Sep 17 00:00:00 2001
 From: Shigeaki Asai <y-asai.0816@docomonet.jp>
 Date: Wed, 9 Dec 2026 23:03:10 +0900
 Subject: [PATCH] arm64: dts: qcom: qcs6490-radxa-dragon-q6a: enable HDMI, DP
@@ -11,7 +11,12 @@ endpoints, and enable the display subsystem, the DisplayPort controller,
 the DP audio link and the USB 3.0 controller. The DP HPD pin needs its
 bias disabled, otherwise the monitor is never detected.
 
-Also load the board specific CDSP firmware, as the ADSP already does.
+Also load the board specific CDSP firmware, as the ADSP already does,
+and disable the crypto engine nodes so they don't keep the
+interconnect/clock/power-domain sync_state pending: the QCE driver
+depends on BROKEN, and the inline crypto engines are unused on this
+board (enabling MMC_CRYPTO resets it while probing sdhc_1). The Radxa
+UEFI DTB disables them as well.
 
 The description follows the DTB embedded in the Radxa UEFI firmware
 (BOOT.MXF.1.0.c1-00364-KODIAKLA-1, 2025-10-13), which drives HDMI and
@@ -22,11 +27,11 @@ Prototype for LibreELEC; UFS and reboot-mode are not included.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- .../dts/qcom/qcs6490-radxa-dragon-q6a.dts     | 151 +++++++++++++++++-
- 1 file changed, 150 insertions(+), 1 deletion(-)
+ .../dts/qcom/qcs6490-radxa-dragon-q6a.dts     | 169 +++++++++++++++++-
+ 1 file changed, 168 insertions(+), 1 deletion(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/qcs6490-radxa-dragon-q6a.dts b/arch/arm64/boot/dts/qcom/qcs6490-radxa-dragon-q6a.dts
-index ed0b81710..334907603 100644
+index ed0b81710..0af6627ca 100644
 --- a/arch/arm64/boot/dts/qcom/qcs6490-radxa-dragon-q6a.dts
 +++ b/arch/arm64/boot/dts/qcom/qcs6490-radxa-dragon-q6a.dts
 @@ -111,6 +111,72 @@ usb2_3_connector: endpoint {
@@ -102,10 +107,28 @@ index ed0b81710..334907603 100644
  	leds {
  		compatible = "gpio-leds";
  
-@@ -525,6 +591,24 @@ &lpass_va_macro {
+@@ -525,6 +591,42 @@ &lpass_va_macro {
  	status = "okay";
  };
  
++&crypto {
++	/* The QCE driver is marked BROKEN; leaving the node enabled blocks sync_state */
++	status = "disabled";
++};
++
++/*
++ * Inline crypto engines are not used here (no eMMC/UFS storage), and
++ * enabling MMC_CRYPTO resets the board while probing sdhc_1. Disable them,
++ * as the Radxa UEFI DTB does, so they don't keep sync_state pending.
++ */
++&ice {
++	status = "disabled";
++};
++
++&sdhc_ice {
++	status = "disabled";
++};
++
 +&dp_hot_plug_det {
 +	bias-disable;
 +};
@@ -127,7 +150,7 @@ index ed0b81710..334907603 100644
  &pcie0 {
  	pinctrl-0 = <&pcie0_clkreq_n>, <&pcie0_reset_n>, <&pcie0_wake_n>;
  	pinctrl-names = "default";
-@@ -711,7 +795,7 @@ &remoteproc_adsp {
+@@ -711,7 +813,7 @@ &remoteproc_adsp {
  };
  
  &remoteproc_cdsp {
@@ -136,7 +159,7 @@ index ed0b81710..334907603 100644
  	status = "okay";
  };
  
-@@ -777,6 +861,22 @@ platform {
+@@ -777,6 +879,22 @@ platform {
  			sound-dai = <&q6apm>;
  		};
  	};
@@ -159,7 +182,7 @@ index ed0b81710..334907603 100644
  };
  
  /* Pin 11, 29, 31, 32 in GPIO header */
-@@ -967,6 +1067,55 @@ &uart5 {
+@@ -967,6 +1085,55 @@ &uart5 {
  	status = "okay";
  };
  
