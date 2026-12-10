@@ -10,3 +10,5 @@ qcom/qcs6490/radxa/dragon-q6a/*
 qcom/qcs6490/QCS6490-Radxa-Dragon-Q6A-tplg.bin
 # video decode (venus)
 qcom/vpu-2.0/venus.mbn
+# Ethernet (RTL8111K on PCIe0)
+rtl_nic/rtl8168h-2.fw
