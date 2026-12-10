@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026-present Team LibreELEC (https://libreelec.tv)
+
+SRCDIR="${BUILD}/image/system/usr/share/bootloader"
+DSTDIR="${RELEASE_DIR}/3rdparty/bootloader"
+
+mkdir -p "${DSTDIR}"
+  cp -a "${SRCDIR}"/systemd-boot*.efi "${DSTDIR}"
+  cp -a "${SRCDIR}"/qcs6490-radxa-dragon-q6a.dtb "${DSTDIR}"

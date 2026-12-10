@@ -318,7 +318,7 @@ makeinstall_target() {
   rm -f ${INSTALL}/$(get_kernel_overlay_dir)/lib/modules/*/build
   rm -f ${INSTALL}/$(get_kernel_overlay_dir)/lib/modules/*/source
 
-  if [ "${BOOTLOADER}" = "u-boot" ]; then
+  if [ "${BOOTLOADER}" = "u-boot" -o "${BOOTLOADER}" = "systemd-boot" ]; then
     mkdir -p ${INSTALL}/usr/share/bootloader
     for dtb in arch/${TARGET_KERNEL_ARCH}/boot/dts/*.dtb \
                arch/${TARGET_KERNEL_ARCH}/boot/dts/*/*.dtb \
