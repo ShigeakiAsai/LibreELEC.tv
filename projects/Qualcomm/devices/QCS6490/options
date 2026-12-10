@@ -19,8 +19,7 @@
     esac
 
   # Bootloader to use (syslinux / u-boot / atv-bootloader / bcm2835-bootloader)
-    # TODO: systemd-boot on the board's SPI UEFI firmware (not implemented yet)
-    BOOTLOADER=""
+    BOOTLOADER="systemd-boot"
 
   # Kernel target
     KERNEL_TARGET="Image"
