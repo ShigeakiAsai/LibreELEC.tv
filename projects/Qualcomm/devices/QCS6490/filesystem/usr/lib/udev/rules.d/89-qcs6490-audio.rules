@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026-present Team LibreELEC (https://libreelec.tv)
+
+# Set the AudioReach mixer routes before anyone opens the card; Kodi uses
+# ALSA directly and drops PCMs that have no backend DAI routed.
+ACTION=="add", SUBSYSTEM=="sound", KERNEL=="controlC*", RUN+="qcs6490-audio %k"
