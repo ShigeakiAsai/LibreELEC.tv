@@ -1,0 +1,56 @@
+#!/bin/sh
+
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026-present Team LibreELEC (https://libreelec.tv)
+
+# Static ALSA routing for the QCS6490 AudioReach card:
+#   MultiMedia1 (hw:N,0) -> HDMI (DisplayPort through the RA620 bridge)
+#   MultiMedia2 (hw:N,1) -> headphone jack (WCD938x)
+# HDMI goes on the first PCM, which Kodi offers as the card's device; the
+# alsa-ucm-conf profile for this board has them the other way round.
+# Runs synchronously from udev, so the routes exist when Kodi sees the card.
+
+card="${1#controlC}"
+
+cset() {
+  amixer -q -c "${card}" cset "name=$1" "$2" >/dev/null 2>&1
+}
+
+# only the AudioReach card has the DisplayPort mixer
+amixer -c "${card}" cget "name=DISPLAY_PORT_RX_0 Audio Mixer MultiMedia2" >/dev/null 2>&1 || exit 0
+
+# HDMI
+cset "DISPLAY_PORT_RX_0 Audio Mixer MultiMedia1" 1
+cset "DISPLAY_PORT_RX_0 Audio Mixer MultiMedia2" 0
+
+# headphone: frontend
+cset "RX_CODEC_DMA_RX_0 Audio Mixer MultiMedia1" 0
+cset "RX_CODEC_DMA_RX_0 Audio Mixer MultiMedia2" 1
+
+# headphone: RX macro
+cset "RX_HPH PWR Mode" LOHIFI
+cset "RX_MACRO RX0 MUX" AIF1_PB
+cset "RX_MACRO RX1 MUX" AIF1_PB
+cset "RX INT0_1 MIX1 INP0" RX0
+cset "RX INT1_1 MIX1 INP0" RX1
+cset "RX INT0 DEM MUX" CLSH_DSM_OUT
+cset "RX INT1 DEM MUX" CLSH_DSM_OUT
+cset "RX_RX0 Digital Volume" 84
+cset "RX_RX1 Digital Volume" 84
+cset "RX_COMP1 Switch" 0
+cset "RX_COMP2 Switch" 0
+
+# headphone: WCD938x
+cset "HPHL_RDAC Switch" 1
+cset "HPHR_RDAC Switch" 1
+cset "HPHL Switch" 1
+cset "HPHR Switch" 1
+cset "HPHL_COMP Switch" 0
+cset "HPHR_COMP Switch" 0
+cset "CLSH Switch" 1
+cset "LO Switch" 1
+cset "RX HPH Mode" CLS_H_LOHIFI
+cset "HPHL Volume" 2
+cset "HPHR Volume" 2
+
+exit 0
