@@ -1,0 +1,26 @@
+#!/bin/sh
+
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2009-2014 Stephan Raue (stephan@openelec.tv)
+# Copyright (C) 2018-present Team LibreELEC (https://libreelec.tv)
+
+# Qualcomm SoCs have one thermal zone per sensor, so report the hottest
+# zone of the GPU.
+TEMP=""
+for zone in /sys/class/thermal/thermal_zone*; do
+  case "$(cat "${zone}/type" 2>/dev/null)" in
+    gpu*-thermal)
+      ZONE_TEMP="$(cat "${zone}/temp" 2>/dev/null)"
+      if [ -n "${ZONE_TEMP}" ] && { [ -z "${TEMP}" ] || [ "${ZONE_TEMP}" -gt "${TEMP}" ]; }; then
+        TEMP="${ZONE_TEMP}"
+      fi
+      ;;
+  esac
+done
+
+# fall back to the highest temperature
+if [ -z "${TEMP}" ]; then
+  TEMP="$(cat /sys/class/thermal/thermal_zone*/temp | sort -n | tail -1)"
+fi
+
+echo "$((${TEMP} / 1000)) C"
