@@ -49,7 +49,7 @@ trap cleanup SIGINT
 echo -e "\nimage: creating sparse file for disk image ${DISK##*/}..."
 dd if=/dev/zero of="${DISK}" bs=1M count=0 seek="${DISK_SIZE}" conv=fsync >"${SAVE_ERROR}" 2>&1 || show_error
 
-if [ "${BOOTLOADER}" = "syslinux" ]; then
+if [ "${BOOTLOADER}" = "syslinux" -o "${BOOTLOADER}" = "systemd-boot" ]; then
   DISK_LABEL=gpt
 else
   DISK_LABEL=msdos
@@ -70,7 +70,11 @@ STORAGE_PART_END=$((${STORAGE_PART_START} + (${STORAGE_SIZE} * 1024 * 1024 / 512
 if [ "${DISK_LABEL}" = "gpt" ]; then
   parted -s "${DISK}" -a min unit s mkpart system fat32 ${SYSTEM_PART_START} ${SYSTEM_PART_END}
   parted -s "${DISK}" -a min unit s mkpart storage ext4 ${STORAGE_PART_START} ${STORAGE_PART_END}
-  parted -s "${DISK}" set 1 legacy_boot on
+  if [ "${BOOTLOADER}" = "systemd-boot" ]; then
+    parted -s "${DISK}" set 1 esp on
+  else
+    parted -s "${DISK}" set 1 legacy_boot on
+  fi
 else
   parted -s "${DISK}" -a min unit s mkpart primary fat32 ${SYSTEM_PART_START} ${SYSTEM_PART_END}
   parted -s "${DISK}" -a min unit s mkpart primary ext4 ${STORAGE_PART_START} ${STORAGE_PART_END}
@@ -129,7 +133,7 @@ alias mmd='mmd -i "${IMG_TMP}/part1.fat"'
 # create filesystem on part1
 echo "image: creating filesystem on part1..."
 
-if [ "${BOOTLOADER}" = "syslinux" -o "${BOOTLOADER}" = "bcm2835-bootloader" -o "${BOOTLOADER}" = "u-boot" ]; then
+if [ "${BOOTLOADER}" = "syslinux" -o "${BOOTLOADER}" = "systemd-boot" -o "${BOOTLOADER}" = "bcm2835-bootloader" -o "${BOOTLOADER}" = "u-boot" ]; then
   mformat -i "${IMG_TMP}/part1.fat" -v "${DISTRO_BOOTLABEL}" -N "${UUID_SYSTEM//-/}" :: >"${SAVE_ERROR}" 2>&1 || show_error
 fi
 sync
@@ -198,6 +202,52 @@ EOF
   mcopy "${TOOLCHAIN}/share/syslinux/ldlinux.e64" ::/EFI/BOOT >"${SAVE_ERROR}" 2>&1 || show_error
   mcopy "${TOOLCHAIN}/share/grub/bootia32.efi" ::/EFI/BOOT >"${SAVE_ERROR}" 2>&1 || show_error
   mcopy "${IMG_TMP}/grub.cfg" ::/EFI/BOOT >"${SAVE_ERROR}" 2>&1 || show_error
+
+elif [ "${BOOTLOADER}" = "systemd-boot" ]; then
+  # create bootloader configuration
+  echo "image: creating bootloader configuration..."
+
+  # a single board DTB shipped by bootloader/release is passed to the kernel,
+  # otherwise the firmware provided DTB is used
+  DTB=""
+  DTBS=("${RELEASE_DIR}/3rdparty/bootloader/"*.dtb)
+  if [ ${#DTBS[@]} -eq 1 -a -f "${DTBS[0]}" ]; then
+    DTB="${DTBS[0]##*/}"
+    mcopy "${DTBS[0]}" "::/${DTB}" >"${SAVE_ERROR}" 2>&1 || show_error
+  fi
+
+  mkdir -p "${IMG_TMP}/loader/entries"
+
+  cat <<EOF >"${IMG_TMP}/loader/loader.conf"
+default ${DISTRO,,}.conf
+timeout 0
+EOF
+
+  cat <<EOF >"${IMG_TMP}/loader/entries/${DISTRO,,}.conf"
+title ${DISTRO}
+linux /${KERNEL_NAME}
+${DTB:+devicetree /${DTB}}
+options boot=UUID=${UUID_SYSTEM} disk=UUID=${UUID_STORAGE} quiet ${EXTRA_CMDLINE}
+EOF
+  sed -e "/^$/d" -i "${IMG_TMP}/loader/entries/${DISTRO,,}.conf"
+
+  mcopy -s "${IMG_TMP}/loader" :: >"${SAVE_ERROR}" 2>&1 || show_error
+
+  # install systemd-boot as the removable media boot loader
+  echo "image: installing systemd-boot to part1..."
+  mmd EFI EFI/BOOT >"${SAVE_ERROR}" 2>&1 || show_error
+  for efi in "${RELEASE_DIR}/3rdparty/bootloader/"systemd-boot*.efi; do
+    arch="${efi##*/systemd-boot}"
+    arch="${arch%.efi}"
+    mcopy "${efi}" "::/EFI/BOOT/BOOT${arch^^}.EFI" >"${SAVE_ERROR}" 2>&1 || show_error
+  done
+
+  # copy files
+  echo "image: copying files to part1..."
+  mcopy "${TARGET_IMG}/${BUILD_NAME}.kernel" "::/${KERNEL_NAME}" >"${SAVE_ERROR}" 2>&1 || show_error
+  mcopy "${TARGET_IMG}/${BUILD_NAME}.system" ::/SYSTEM >"${SAVE_ERROR}" 2>&1 || show_error
+  mcopy "${RELEASE_DIR}/target/KERNEL.md5" "::/${KERNEL_NAME}.md5" >"${SAVE_ERROR}" 2>&1 || show_error
+  mcopy "${RELEASE_DIR}/target/SYSTEM.md5" ::/SYSTEM.md5 >"${SAVE_ERROR}" 2>&1 || show_error
 
 elif [ "${BOOTLOADER}" = "bcm2835-bootloader" ]; then
   # create bootloader configuration
