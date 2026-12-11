@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Shigeaki Asai <y-asai.0816@docomonet.jp>
+Date: Fri, 11 Dec 2026 19:21:34 +0900
+Subject: [PATCH 12/12] LOCAL: arm64: dts: qcom: qcs6490-radxa-dragon-q6a:
+ disable the crypto engines
+
+Disable the crypto engine nodes so they don't keep the
+interconnect/clock/power-domain sync_state pending: the QCE driver
+depends on BROKEN, and the inline crypto engines are unused here
+(enabling MMC_CRYPTO resets the board while probing sdhc_1). The Radxa
+UEFI DTB disables them as well.
+
+Carried on top of the Radxa v2 series, which does not touch them.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../boot/dts/qcom/qcs6490-radxa-dragon-q6a.dts | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/qcs6490-radxa-dragon-q6a.dts b/arch/arm64/boot/dts/qcom/qcs6490-radxa-dragon-q6a.dts
+index 73467a713..7dc52151e 100644
+--- a/arch/arm64/boot/dts/qcom/qcs6490-radxa-dragon-q6a.dts
++++ b/arch/arm64/boot/dts/qcom/qcs6490-radxa-dragon-q6a.dts
+@@ -585,6 +585,24 @@ &lpass_va_macro {
+ 	status = "okay";
+ };
+ 
++&crypto {
++	/* The QCE driver is marked BROKEN; leaving the node enabled blocks sync_state */
++	status = "disabled";
++};
++
++/*
++ * Inline crypto engines are not used here, and enabling MMC_CRYPTO resets
++ * the board while probing sdhc_1. Disable them, as the Radxa UEFI DTB does,
++ * so they don't keep sync_state pending.
++ */
++&ice {
++	status = "disabled";
++};
++
++&sdhc_ice {
++	status = "disabled";
++};
++
+ &mdss {
+ 	status = "okay";
+ };

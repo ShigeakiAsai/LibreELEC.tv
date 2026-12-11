@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Stephen Chen <stephen@radxa.com>
+Date: Fri, 11 Dec 2026 00:05:15 +0800
+Subject: [PATCH 10/12] arm64: dts: qcom: kodiak: Mark secondary USB controller
+ as wakeup source
+
+Mark the secondary USB controller (usb_2) as a wakeup source so that it
+can be used to wake the system from suspend.
+
+Signed-off-by: Stephen Chen <stephen@radxa.com>
+Signed-off-by: Xilin Wu <sophon@radxa.com>
+Reviewed-by: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
+Link: https://lore.kernel.org/r/20261211-dragon-q6a-feat-fixes-v2-9-213d08b9c7df@radxa.com
+[context adjusted for 7.4-rc6, which lacks dma-coherent on usb_2]
+---
+ arch/arm64/boot/dts/qcom/kodiak.dtsi | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/kodiak.dtsi b/arch/arm64/boot/dts/qcom/kodiak.dtsi
+index d3597e28c..b0d8ff53c 100644
+--- a/arch/arm64/boot/dts/qcom/kodiak.dtsi
++++ b/arch/arm64/boot/dts/qcom/kodiak.dtsi
+@@ -4438,6 +4438,7 @@ usb_2: usb@8c00000 {
+ 			phy-names = "usb2-phy";
+ 			maximum-speed = "high-speed";
+ 			usb-role-switch;
++			wakeup-source;
+ 
+ 			port {
+ 				usb2_role_switch: endpoint {
