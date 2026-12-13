@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Xilin Wu <sophon@radxa.com>
-Date: Fri, 11 Dec 2026 00:05:10 +0800
+Date: Sun, 13 Dec 2026 17:49:02 +0800
 Subject: [PATCH 05/12] arm64: dts: qcom: qcs6490-radxa-dragon-q6a: Enable USB
  3.0 and HDMI ports
 
@@ -11,7 +11,7 @@ pair is connected to the RA620 DP-to-HDMI bridge.
 Add and enable the nodes for the features to work.
 
 Signed-off-by: Xilin Wu <sophon@radxa.com>
-Link: https://lore.kernel.org/r/20261211-dragon-q6a-feat-fixes-v2-4-213d08b9c7df@radxa.com
+Link: https://lore.kernel.org/r/20261213-dragon-q6a-feat-fixes-v3-4-d8bd3ca545bf@radxa.com
 ---
  .../dts/qcom/qcs6490-radxa-dragon-q6a.dts     | 151 ++++++++++++++++++
  1 file changed, 151 insertions(+)
@@ -159,8 +159,8 @@ index 9c02375dc..423945f84 100644
 +};
 +
 +&usb_1_qmpphy {
-+	vdda-phy-supply = <&vreg_l6b_1p2>;
-+	vdda-pll-supply = <&vreg_l1b_0p912>;
++	vdda-phy-supply = <&vreg_l1b_0p912>;
++	vdda-pll-supply = <&vreg_l6b_1p2>;
 +
 +	/delete-property/ orientation-switch;
 +
