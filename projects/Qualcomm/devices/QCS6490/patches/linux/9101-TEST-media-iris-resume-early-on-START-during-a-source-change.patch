@@ -1,0 +1,190 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Shigeaki Asai <asai.6265@gmail.com>
+Date: Tue, 15 Dec 2026 18:30:00 +0900
+Subject: [PATCH] TEST: media: iris: resume early on START during a source
+ change
+
+After a seek the gen2 firmware reports a settings change even when
+nothing changed. ffmpeg then issues V4L2_DEC_CMD_START right away, as
+the stateful decoder spec allows when the CAPTURE buffers still fit,
+but iris rejects it with -EBUSY until the DRC LAST buffer has been
+returned.
+
+The first try (wait for the DRC LAST buffer, then resume) works for
+H.264, but with VP9 the firmware never sends a DRC LAST buffer after a
+seek, so the decoder waits forever.
+
+Accept START while a DRC is in progress and resume the input side right
+away. If the firmware later returns a DRC LAST buffer, resume the output
+side as well.
+
+With H.264 the DRC LAST buffer can also arrive before START. ffmpeg then
+dequeues it after START, vb2 marks the last buffer as dequeued and every
+following DQBUF fails with -EPIPE. So never pass the DRC LAST buffer to
+the client with V4L2_BUF_FLAG_LAST (a drain LAST buffer keeps it). This
+departs from the stateful decoder spec and is only meant for testing.
+
+Test patch for the gen2 HFI only.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+diff --git a/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c b/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c
+--- a/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c
++++ b/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c
+@@ -12,6 +12,9 @@
+ #include "iris_vpu_buffer.h"
+ #include "iris_vpu_common.h"
+ 
++/* TEST: defined in iris_vdec.c */
++int iris_vdec_resume_drc_output(struct iris_inst *inst);
++
+ struct iris_hfi_gen2_core_hfi_range {
+ 	u32 begin;
+ 	u32 end;
+@@ -219,6 +222,11 @@
+ 		break;
+ 	case HFI_INFO_HFI_FLAG_PSC_LAST:
+ 		info = "drc last flag";
++		if (inst->drc_resumed_early) {
++			inst->drc_resumed_early = false;
++			inst->drc_output_resume_pending = true;
++			break;
++		}
+ 		ret = iris_inst_sub_state_change_drc_last(inst);
+ 		break;
+ 	default:
+@@ -361,9 +369,14 @@
+ 	}
+ 
+ 	if (hfi_buffer->flags & HFI_BUF_FW_FLAG_PSC_LAST) {
+-		ret = iris_inst_sub_state_change_drc_last(inst);
+-		if (ret)
+-			return ret;
++		if (inst->drc_resumed_early) {
++			inst->drc_resumed_early = false;
++			inst->drc_output_resume_pending = true;
++		} else {
++			ret = iris_inst_sub_state_change_drc_last(inst);
++			if (ret)
++				return ret;
++		}
+ 	}
+ 
+ 	v4l2_m2m_for_each_dst_buf_safe(m2m_ctx, m2m_buffer, n) {
+@@ -390,6 +403,16 @@
+ 
+ 	buf->flags = iris_hfi_gen2_get_driver_buffer_flags(inst, hfi_buffer->flags);
+ 
++	/*
++	 * TEST: never hand the DRC last buffer to the client as LAST. The
++	 * client may issue START before or after it dequeues this buffer;
++	 * if it dequeues a LAST buffer after START, vb2 fails every following
++	 * DQBUF with -EPIPE. A drain LAST buffer keeps its flag.
++	 */
++	if (hfi_buffer->flags & HFI_BUF_FW_FLAG_PSC_LAST &&
++	    !(hfi_buffer->flags & HFI_BUF_FW_FLAG_LAST))
++		buf->flags &= ~V4L2_BUF_FLAG_LAST;
++
+ 	if (!buf->data_size && inst->state == IRIS_INST_STREAMING &&
+ 	    !(hfi_buffer->flags & HFI_BUF_FW_FLAG_LAST)) {
+ 		buf->flags |= V4L2_BUF_FLAG_ERROR;
+@@ -672,6 +695,9 @@
+ 	if (pkt->port != HFI_PORT_BITSTREAM)
+ 		return 0;
+ 
++	inst->drc_resumed_early = false;
++	inst->drc_output_resume_pending = false;
++
+ 	ret = iris_inst_sub_state_change_drc(inst);
+ 	if (ret)
+ 		return ret;
+@@ -968,6 +994,12 @@
+ 	if (dequeue)
+ 		iris_hfi_gen2_handle_dequeue_buffers(inst);
+ 
++	if (inst->drc_output_resume_pending) {
++		inst->drc_output_resume_pending = false;
++		if (iris_vdec_resume_drc_output(inst))
++			iris_inst_change_state(inst, IRIS_INST_ERROR);
++	}
++
+ 	mutex_unlock(&inst->lock);
+ 	iris_inst_put(inst);
+ 
+diff --git a/drivers/media/platform/qcom/iris/iris_instance.h b/drivers/media/platform/qcom/iris/iris_instance.h
+--- a/drivers/media/platform/qcom/iris/iris_instance.h
++++ b/drivers/media/platform/qcom/iris/iris_instance.h
+@@ -56,6 +56,10 @@
+  * @metadata_idx: index for metadata buffer
+  * @codec: codec type
+  * @last_buffer_dequeued: a flag to indicate that last buffer is sent by driver
++ * @drc_resumed_early: the client resumed a source change before the DRC last
++ *		       buffer arrived; the input side is already running again
++ * @drc_output_resume_pending: the DRC last buffer arrived after an early
++ *			       resume, so the output side has to be resumed too
+  * @last_buf_ns: start time of received input buffer for current one second FPS window
+  * @frame_counter: input buffer counter for current one second FPS window
+  * @frame_rate: frame rate of current instance
+@@ -104,6 +108,8 @@
+ 	u32				metadata_idx;
+ 	u32				codec;
+ 	bool				last_buffer_dequeued;
++	bool				drc_resumed_early;
++	bool				drc_output_resume_pending;
+ 	u64				last_buf_ns;
+ 	u32				frame_counter;
+ 	u32				frame_rate;
+diff --git a/drivers/media/platform/qcom/iris/iris_state.c b/drivers/media/platform/qcom/iris/iris_state.c
+--- a/drivers/media/platform/qcom/iris/iris_state.c
++++ b/drivers/media/platform/qcom/iris/iris_state.c
+@@ -265,7 +265,8 @@
+ 
+ 	if (cmd == V4L2_DEC_CMD_START || cmd == V4L2_ENC_CMD_START) {
+ 		if (vb2_is_streaming(src_q) || vb2_is_streaming(dst_q))
+-			if (iris_drc_pending(inst) || iris_drain_pending(inst))
++			if (iris_drc_pending(inst) || iris_drain_pending(inst) ||
++			    inst->sub_state & IRIS_INST_SUB_DRC)
+ 				return true;
+ 	} else if (cmd == V4L2_DEC_CMD_STOP || cmd == V4L2_ENC_CMD_STOP) {
+ 		if (vb2_is_streaming(src_q))
+diff --git a/drivers/media/platform/qcom/iris/iris_vdec.c b/drivers/media/platform/qcom/iris/iris_vdec.c
+--- a/drivers/media/platform/qcom/iris/iris_vdec.c
++++ b/drivers/media/platform/qcom/iris/iris_vdec.c
+@@ -528,6 +528,24 @@
+ 
+ 			clear_sub_state |= IRIS_INST_SUB_OUTPUT_PAUSE;
+ 		}
++	} else if (inst->sub_state & IRIS_INST_SUB_DRC) {
++		/*
++		 * The client may resume right after the source change event
++		 * when its CAPTURE buffers still fit. Resume the input side
++		 * now; the firmware may not send a DRC last buffer at all (seen
++		 * with VP9 after a seek). If it does send one later, the
++		 * response handler resumes the output side.
++		 */
++		vb2_clear_last_buffer_dequeued(dst_vq);
++		clear_sub_state = IRIS_INST_SUB_DRC;
++		if (inst->sub_state & IRIS_INST_SUB_INPUT_PAUSE) {
++			ret = hfi_ops->session_resume_drc(inst,
++							  V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE);
++			if (ret)
++				return ret;
++			clear_sub_state |= IRIS_INST_SUB_INPUT_PAUSE;
++		}
++		inst->drc_resumed_early = true;
+ 	} else {
+ 		dev_err(inst->core->dev, "start called before receiving last_flag\n");
+ 		iris_inst_change_state(inst, IRIS_INST_ERROR);
+@@ -537,6 +555,12 @@
+ 	return iris_inst_change_sub_state(inst, clear_sub_state, 0);
+ }
+ 
++int iris_vdec_resume_drc_output(struct iris_inst *inst)
++{
++	return inst->hfi_session_ops->session_resume_drc(inst,
++							 V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE);
++}
++
+ int iris_vdec_stop_cmd(struct iris_inst *inst)
+ {
+ 	const struct iris_hfi_session_ops *hfi_ops = inst->hfi_session_ops;
