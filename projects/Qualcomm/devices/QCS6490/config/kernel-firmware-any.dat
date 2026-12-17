@@ -8,7 +8,9 @@ qcom/qcm6490/qupv3fw.elf
 # remoteprocs (board specific ADSP/CDSP, audio topology)
 qcom/qcs6490/radxa/dragon-q6a/*
 qcom/qcs6490/QCS6490-Radxa-Dragon-Q6A-tplg.bin
-# video decode (venus)
+# video decode (iris, venus)
 qcom/vpu-2.0/venus.mbn
+qcom/vpu/vpu20_p1.mbn
+qcom/vpu/vpu20_p1_gen2_s6.mbn
 # Ethernet (RTL8111K on PCIe0)
 rtl_nic/rtl8168h-2.fw
