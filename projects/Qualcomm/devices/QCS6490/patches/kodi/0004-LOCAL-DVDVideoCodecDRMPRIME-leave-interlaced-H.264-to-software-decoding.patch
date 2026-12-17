@@ -4,11 +4,13 @@ Date: Fri, 11 Dec 2026 12:40:06 +0900
 Subject: [PATCH] LOCAL: DVDVideoCodecDRMPRIME: leave interlaced H.264 to
  software decoding
 
-On QCS6490 the Venus firmware hits a fatal error in its H.264 decoder
-(vfw_h264_hw_if.c) on interlaced streams, MBAFF as well as field
-pictures, and playback hangs or stays black. When the demuxer reports
-an interlaced field order, leave H.264 to the software decoder, which
-also deinterlaces.
+On QCS6490 the video firmware cannot decode interlaced H.264, MBAFF as
+well as field pictures. Venus hits a fatal error in its H.264 decoder
+(vfw_h264_hw_if.c), and iris with the Gen2 firmware rejects it as
+unsupported content and puts the session in error, so playback hangs or
+stays black. Upstream keeps interlaced H.264 disabled on SC7280 in iris
+for the same reason. When the demuxer reports an interlaced field
+order, leave H.264 to the software decoder, which also deinterlaces.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
@@ -23,8 +25,8 @@ index 634c283..1771d86 100644
      return false;
    }
  
-+  // The Venus firmware crashes on interlaced H.264 (both field pictures and
-+  // MBAFF): leave it to the software decoder, which also deinterlaces
++  // The video firmware (Venus and iris) cannot decode interlaced H.264 (field
++  // pictures and MBAFF): leave it to the software decoder, which also deinterlaces
 +  if (hints.codec == AV_CODEC_ID_H264 && hints.interlaced)
 +  {
 +    CLog::Log(LOGINFO,

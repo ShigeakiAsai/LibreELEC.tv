@@ -4,11 +4,12 @@ Date: Thu, 10 Dec 2026 18:23:14 +0900
 Subject: [PATCH] LOCAL: DVDVideoCodecDRMPRIME: leave MPEG-2 to software
  decoding
 
-On QCS6490, Venus reports decode errors for 1080i MPEG-2 (its MPEG-2
-support stops at the High 1440 level) and leaves a green band on the
-right, and Kodi does not learn that the frames are interlaced, so they
-are shown without deinterlacing. The software decoder handles both,
-with bwdif, at about two cores' worth of CPU.
+On QCS6490, the iris decoder with the Gen2 firmware has no MPEG-2
+support, and Venus stopped at the High 1440 level, so 1080i MPEG-2
+failed there too (decode errors and a green band on the right). In
+addition, Kodi does not learn through DRMPRIME that the frames are
+interlaced, so they would be shown without deinterlacing. The software
+decoder handles both, with bwdif, at about two cores' worth of CPU.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
@@ -23,9 +24,9 @@ index a2ce751..634c283 100644
  
  bool CDVDVideoCodecDRMPRIME::Open(CDVDStreamInfo& hints, CDVDCodecOptions& options)
  {
-+  // Venus does not decode 1080i MPEG-2 correctly, and frames shown through
-+  // DRMPRIME are not deinterlaced here: leave MPEG-2 to the software decoder,
-+  // which deinterlaces
++  // iris (Gen2 firmware) has no MPEG-2 decoder, Venus fails on 1080i, and
++  // frames shown through DRMPRIME are not deinterlaced here: leave MPEG-2 to
++  // the software decoder, which deinterlaces
 +  if (hints.codec == AV_CODEC_ID_MPEG2VIDEO)
 +  {
 +    CLog::Log(LOGINFO, "CDVDVideoCodecDRMPRIME::{} - MPEG-2 is left to software decoding",
