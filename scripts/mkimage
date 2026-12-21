@@ -344,6 +344,16 @@ fsck.fat -n "${IMG_TMP}/part1.fat" >"${SAVE_ERROR}" 2>&1 || show_error
 echo "image: merging part1 into disk image..."
 dd if="${IMG_TMP}/part1.fat" of="${DISK}" bs=512 seek="${SYSTEM_PART_START}" conv=fsync,notrunc >"${SAVE_ERROR}" 2>&1 || show_error
 
+# systemd-boot: run the bootloader mkimage script, if any, once both
+# partitions are complete (e.g. to derive additional disk images)
+if [ "${BOOTLOADER}" = "systemd-boot" ]; then
+  if [ -f "${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}/bootloader/mkimage" ]; then
+    . "${PROJECT_DIR}/${PROJECT}/devices/${DEVICE}/bootloader/mkimage"
+  elif [ -f "${PROJECT_DIR}/${PROJECT}/bootloader/mkimage" ]; then
+    . "${PROJECT_DIR}/${PROJECT}/bootloader/mkimage"
+  fi
+fi
+
 # finalize virtual appliance
 if [ "${PROJECT}" = "Generic" ]; then
   # change syslinux default to 'run'
