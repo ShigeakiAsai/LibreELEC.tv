@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026-present Team LibreELEC (https://libreelec.tv)
+
+# Sourced by scripts/mkimage once both partitions are complete.
+#
+# UFS uses 4096-byte logical sectors and cannot boot the regular image,
+# whose partition table and FAT assume 512-byte sectors. Build a second
+# image with the same layout and contents for UFS: a partition table and
+# FAT for 4096-byte sectors, an ext4 filesystem with 4096-byte blocks, and new
+# filesystem UUIDs so that it does not clash with the regular image when
+# both are attached.
+
+echo "image: creating 4096-byte sector image for UFS..."
+
+UFS_SECTOR=4096
+UFS_DISK="${DISK_BASENAME}-ufs.img"
+UFS_TMP="${IMG_TMP}/ufs"
+
+UFS_SYSTEM_START=$((${SYSTEM_PART_START} * 512 / ${UFS_SECTOR}))
+UFS_SYSTEM_COUNT=$((${SYSTEM_SIZE} * 1024 * 1024 / ${UFS_SECTOR}))
+UFS_STORAGE_START=$((${UFS_SYSTEM_START} + ${UFS_SYSTEM_COUNT}))
+UFS_STORAGE_COUNT=$((${STORAGE_SIZE} * 1024 * 1024 / ${UFS_SECTOR}))
+
+UFS_UUID_SYSTEM="$(printf '%04d-%04d' $((RANDOM % 10000)) $((RANDOM % 10000)))"
+UFS_UUID_STORAGE="$(uuidgen)"
+
+mkdir -p "${UFS_TMP}/part1"
+
+# disk image and partition table
+dd if=/dev/zero of="${UFS_DISK}" bs=1M count=0 seek="${DISK_SIZE}" conv=fsync >"${SAVE_ERROR}" 2>&1 || show_error
+sfdisk -q --sector-size "${UFS_SECTOR}" "${UFS_DISK}" <<SFDISK >"${SAVE_ERROR}" 2>&1 || show_error
+label: gpt
+start=${UFS_SYSTEM_START}, size=${UFS_SYSTEM_COUNT}, type=uefi, name="system"
+start=${UFS_STORAGE_START}, size=${UFS_STORAGE_COUNT}, type=linux, name="storage"
+SFDISK
+
+# part1: FAT with 4096-byte sectors, same files as the regular image
+# ("command" bypasses the mcopy alias of scripts/mkimage)
+# keep 512 root directory entries (-r 4 sectors): mformat otherwise scales
+# them with the sector size to 4096 (128 KiB), and busybox blkid in the
+# initramfs then fails to read the label and UUID of the FAT
+dd if=/dev/zero of="${UFS_TMP}/part1.fat" bs=1M count=0 seek="${SYSTEM_SIZE}" conv=fsync >"${SAVE_ERROR}" 2>&1 || show_error
+mformat -i "${UFS_TMP}/part1.fat" -M "${UFS_SECTOR}" -S 5 -T "${UFS_SYSTEM_COUNT}" -r 4 \
+  -v "${DISTRO_BOOTLABEL}" -N "${UFS_UUID_SYSTEM//-/}" :: >"${SAVE_ERROR}" 2>&1 || show_error
+command mcopy -s -n -i "${IMG_TMP}/part1.fat" "::*" "${UFS_TMP}/part1/" >"${SAVE_ERROR}" 2>&1 || show_error
+sed -e "s/UUID=${UUID_SYSTEM} /UUID=${UFS_UUID_SYSTEM} /" \
+    -e "s/UUID=${UUID_STORAGE} /UUID=${UFS_UUID_STORAGE} /" \
+    -i "${UFS_TMP}/part1/loader/entries/${DISTRO,,}.conf"
+command mcopy -s -i "${UFS_TMP}/part1.fat" "${UFS_TMP}/part1/"* :: >"${SAVE_ERROR}" 2>&1 || show_error
+fsck.fat -n "${UFS_TMP}/part1.fat" >"${SAVE_ERROR}" 2>&1 || show_error
+
+# part2: new ext4 with 4096-byte blocks and the same contents as the
+# regular image, whose filesystem is small enough for mke2fs to pick
+# 1024-byte blocks, which cannot be mounted with 4096-byte sectors
+dd if=/dev/zero of="${UFS_TMP}/part2.ext4" bs=1M count=0 seek="${STORAGE_SIZE}" conv=fsync >"${SAVE_ERROR}" 2>&1 || show_error
+mke2fs -F -q -t ext4 -O ^orphan_file -m 0 -b "${UFS_SECTOR}" "${UFS_TMP}/part2.ext4" >"${SAVE_ERROR}" 2>&1 || show_error
+tune2fs -L "${DISTRO_DISKLABEL}" -U "${UFS_UUID_STORAGE}" "${UFS_TMP}/part2.ext4" >"${SAVE_ERROR}" 2>&1 || show_error
+populatefs -U -d "${IMG_TMP}/part2.fs" "${UFS_TMP}/part2.ext4" >"${SAVE_ERROR}" 2>&1 || show_error
+e2fsck -n "${UFS_TMP}/part2.ext4" >"${SAVE_ERROR}" 2>&1 || show_error
+
+# merge the partitions into the disk image
+dd if="${UFS_TMP}/part1.fat" of="${UFS_DISK}" bs="${UFS_SECTOR}" seek="${UFS_SYSTEM_START}" conv=fsync,notrunc >"${SAVE_ERROR}" 2>&1 || show_error
+dd if="${UFS_TMP}/part2.ext4" of="${UFS_DISK}" bs="${UFS_SECTOR}" seek="${UFS_STORAGE_START}" conv=fsync,notrunc >"${SAVE_ERROR}" 2>&1 || show_error
+
+# compress and checksum
+pigz --best --force "${UFS_DISK}"
+(
+  cd "${TARGET_IMG}"
+  sha256sum "${UFS_DISK##*/}.gz" >"${UFS_DISK##*/}.gz.sha256"
+)
